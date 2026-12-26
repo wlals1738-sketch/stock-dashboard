@@ -357,6 +357,12 @@ def _analyze_stock(code, name=None, market=None, tag="", include_chart=False, in
     fund = _fetch_fundamentals(code)
     wq = _weekly_from_daily(bars)
 
+    # 20일 평균 거래량 대비 배수 (2026-12-26 백테스트 핵심 조건: 1.2배 이상)
+    vol_w = [b["v"] for b in bars[-20:]] if len(bars) >= 20 else [b["v"] for b in bars]
+    vol_avg_20 = (sum(vol_w) / len(vol_w)) if vol_w else 0
+    vol_ratio_20 = round(last["v"] / vol_avg_20, 2) if vol_avg_20 > 0 else None
+    vol_surge_12 = bool(vol_ratio_20 is not None and vol_ratio_20 >= 1.2)
+
     # 외국인 소진율 최근 5일 변화 (스캔 단계 수급 대용)
     fr_now = last.get("fr")
     fr_5d_ago = bars[-6].get("fr") if len(bars) >= 6 else None
@@ -479,6 +485,8 @@ def _analyze_stock(code, name=None, market=None, tag="", include_chart=False, in
         "change_pct": round(chg_pct, 2),
         "change_5d": round(chg_5d, 2),
         "volume": int(last["v"]),
+        "vol_ratio_20": vol_ratio_20,
+        "vol_surge_12": vol_surge_12,
         "ema5": round(e5),
         "ema20": round(e20),
         "ema40": round(e40),
