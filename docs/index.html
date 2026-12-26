@@ -661,6 +661,7 @@ canvas.cci-cv {
   <div class="tabs-scroll">
     <div class="tabs" id="tabsBar">
       <button class="tab active" data-tab="top5">추천 TOP5</button>
+      <button class="tab" data-tab="flowdip">수급 눌림</button>
       <button class="tab" data-tab="new">신규 진입</button>
       <button class="tab" data-tab="watch">관심·보유</button>
       <button class="tab" data-tab="kospi">코스피</button>
@@ -897,6 +898,7 @@ function filterForTab(tab) {
     const map = new Map(all.map(s => [s.code, s]));
     return top5.map(c => map.get(c)).filter(Boolean);
   }
+  if (tab === 'flowdip') return all.filter(s => (s.fr_delta_5d || 0) > 0 && s.gap60 !== null && s.gap60 < 0 && s.env_pos !== null && s.env_pos < 90).sort((a, b) => (b.fr_delta_5d - a.fr_delta_5d) || (b.score.total - a.score.total));
   if (tab === 'new') return all.filter(s => s.is_new).sort((a, b) => b.score.total - a.score.total);
   if (tab === 'watch') return all.filter(isInWatch);
   if (tab === 'kospi') return all.filter(s => s.market === 'KOSPI');
@@ -914,6 +916,7 @@ function filterForTab(tab) {
 
 const TAB_TITLES = {
   top5: ['매수 조건 충족 TOP 5', '1·2차 매수·발목·CCI 진입·EMA40 중 스코어 상위 5종목'],
+  flowdip: ['수급 눌림 (외인 5일 + · 60일 VWAP 아래 · 비과열)', '외인 지분율 5일 증가 & VWAP 할인 & ENV 90% 미만'],
   new: ['신규 진입 종목', '어제 관망 → 오늘 1차·2차·바닥 분할 매수로 바뀐 종목'],
   watch: ['관심·보유 종목', '검색으로 추가·삭제 및 내 평단 비교 가능'],
   kospi: ['코스피 감시 풀', '시총·보유·모의투자 대표 종목'],
@@ -965,6 +968,7 @@ function renderRulesTab() {
       <h3>피클 업그레이드 항목</h3>
       <div class="rule-item"><strong>실제 수급 결합 (코스피·코스닥 + 개별 5일 + 외국계 추정)</strong><span>네이버 공개 시세·창구 데이터를 결합해 스코어카드 수급 점수(20점)에 반영했어요.</span></div>
       <div class="rule-item"><strong>전 종목 검색 &amp; 내 평단 비교</strong><span>상단 검색으로 감시 풀 밖 종목도 실시간 분석하고 관심목록에 저장, 내 매수평단 괴리율을 VWAP과 바로 비교해요.</span></div>
+      <div class="rule-item"><strong>수급 눌림 필터 (2026-12-26)</strong><span>외인 소진율 5일 변화 &gt; 0%p, 60일 VWAP 괴리 &lt; 0%(할인), ENV 위치 &lt; 90%(비과열). 외인 5일 증가폭 → 총점 순 정렬.</span></div>
       <div class="rule-item"><strong>jin-stock 대조 후 추가 (2026-12-26)</strong><span>PER·EPS(네이버 기본지표, 12시간 캐시), 주봉 정배열(주봉 5 &gt; 10 &gt; 20 이동평균) ✓, 신규 진입 배지(어제 관망 → 오늘 매수판정으로 바뀐 종목).</span></div>
       <div class="rule-item"><strong>유의사항</strong><span>jin-stock과 값이 100% 동일한지는 미검증 상태이며, 휴장일에는 직전 종가 기준입니다. 버핏지수는 공개 API 미지원으로 참고 표시했어요.</span></div>
     </div>
