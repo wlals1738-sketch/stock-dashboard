@@ -1,0 +1,42 @@
+name: Update dashboard data
+
+on:
+  schedule:
+    # 평일 장중: KST 09:00~16:45 (UTC 00:00~07:45) 15분마다
+    - cron: '*/15 0-7 * * 1-5'
+    # 장 마감 후 한 번 더: KST 17:20 (UTC 08:20)
+    - cron: '20 8 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-dashboard-data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests flask
+
+      - name: Build docs/data.json
+        run: python build.py
+
+      - name: Commit and push if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update dashboard data"
+            git push
+          fi
