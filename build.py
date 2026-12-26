@@ -1,9 +1,13 @@
 """GitHub Pages용 데이터 빌드: docs/data.json 생성.
 
 - mini-apps/stock-decision/app.py 와 같은 계산 로직(app.py)을 그대로 쓴다.
-- 이전 data.json과 비교해 '신규 진입' 배지를 계산한다.
+- 이전 상태(state.json)와 비교해 '신규 진입' 배지를 계산한다.
 - 공개 사이트라 보유/관심 같은 개인 태그는 '감시'로 가린다.
+- 환경변수 DASHBOARD_PASSWORD 가 있으면 data.json을 AES-GCM(PBKDF2)으로 암호화해
+  비밀번호를 아는 사람만 페이지에서 풀어 볼 수 있게 한다.
 """
+import base64
+import hashlib
 import json
 import os
 import sys
@@ -16,8 +20,10 @@ sys.path.insert(0, BASE_DIR)
 import app as core  # noqa: E402
 
 OUT_PATH = os.path.join(BASE_DIR, "docs", "data.json")
+STATE_PATH = os.path.join(BASE_DIR, "state.json")
 BUY = ("1차 매수", "2차 매수", "바닥 분할 매수")
 PRIVATE_WORDS = ("보유", "관심", "단타", "스윙")
+PBKDF2_ITER = 200_000
 
 
 def scrub_tag(tag):
@@ -28,11 +34,29 @@ def scrub_tag(tag):
     return tag
 
 
+def encrypt_payload(data, password):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    salt = os.urandom(16)
+    iv = os.urandom(12)
+    key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITER, dklen=32)
+    raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+    ct = AESGCM(key).encrypt(iv, raw, None)
+    return {
+        "v": 1,
+        "kdf": "PBKDF2-SHA256",
+        "iter": PBKDF2_ITER,
+        "salt": base64.b64encode(salt).decode(),
+        "iv": base64.b64encode(iv).decode(),
+        "ct": base64.b64encode(ct).decode(),
+    }
+
+
 def main():
     prev = None
-    if os.path.exists(OUT_PATH):
+    if os.path.exists(STATE_PATH):
         try:
-            with open(OUT_PATH, encoding="utf-8") as f:
+            with open(STATE_PATH, encoding="utf-8") as f:
                 prev = json.load(f)
         except Exception:
             prev = None
@@ -40,15 +64,10 @@ def main():
     macro = core.get_macro(force=True)
     scan = core.get_scan(force=True)
 
-    prev_map = {}
-    prev_day = None
-    if prev:
-        ps = (prev.get("scan") or {}).get("stocks") or []
-        if ps:
-            prev_day = ps[0].get("as_of")
-            prev_map = {s.get("code"): s for s in ps}
-
     day = scan["stocks"][0]["as_of"] if scan.get("stocks") else ""
+    prev_day = (prev or {}).get("day") or ""
+    prev_verdicts = (prev or {}).get("verdicts") or {}
+    prev_new = (prev or {}).get("new") or {}
 
     stocks = []
     for s in scan["stocks"]:
@@ -58,11 +77,10 @@ def main():
             include_chart=True, include_flow=True,
         )
         d = detail if detail else s
-        p = prev_map.get(code) or {}
         if prev_day and prev_day == day:
-            d["is_new"] = bool(p.get("is_new"))
+            d["is_new"] = bool(prev_new.get(code))
         elif prev_day:
-            d["is_new"] = bool(d["buy_verdict"] in BUY and p.get("buy_verdict") not in BUY)
+            d["is_new"] = bool(d["buy_verdict"] in BUY and prev_verdicts.get(code) not in BUY)
         else:
             d["is_new"] = False
         d["tag"] = scrub_tag(d.get("tag", ""))
@@ -78,11 +96,29 @@ def main():
     }
 
     out = {"macro": macro, "scan": scan}
+    password = os.environ.get("DASHBOARD_PASSWORD", "")
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
-    with open(OUT_PATH, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False)
+    if password:
+        payload = encrypt_payload(out, password)
+        with open(OUT_PATH, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+    else:
+        with open(OUT_PATH, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False)
+
+    with open(STATE_PATH, "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "day": day,
+                "verdicts": {s["code"]: s["buy_verdict"] for s in stocks},
+                "new": {s["code"]: bool(s.get("is_new")) for s in stocks},
+            },
+            f,
+            ensure_ascii=False,
+        )
+
     print(f"wrote {OUT_PATH} ({os.path.getsize(OUT_PATH) / 1024:.1f} KB), "
-          f"stocks={len(stocks)} new={scan['new_count']}")
+          f"encrypted={bool(password)}, stocks={len(stocks)} new={scan['new_count']}")
 
 
 if __name__ == "__main__":

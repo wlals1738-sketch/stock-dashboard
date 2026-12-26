@@ -611,6 +611,17 @@ canvas.cci-cv {
   z-index: 80;
 }
 .toast.show { opacity: 1; }
+
+.top-actions { display: flex; align-items: center; gap: 6px; }
+.ar-select { height: 34px; border-radius: 10px; border: 1px solid rgb(128 128 128 / .28); background: var(--card); color: var(--text); font-size: 12px; padding: 0 6px; }
+.lock-screen { position: fixed; inset: 0; z-index: 9999; background: var(--ground); display: none; align-items: center; justify-content: center; padding: 20px; }
+.lock-screen.open { display: flex; }
+.lock-card { width: 100%; max-width: 340px; background: var(--card); border-radius: 20px; padding: 22px; text-align: center; box-shadow: 0 8px 30px rgb(0 0 0 / .12); }
+.lock-card h2 { margin: 0 0 6px; font-size: 18px; }
+.lock-card p { margin: 0 0 14px; font-size: 13px; color: var(--quiet); }
+.lock-card input { width: 100%; height: 46px; border-radius: 12px; border: 1px solid rgb(128 128 128 / .3); background: var(--fill); color: var(--text); padding: 0 12px; font-size: 16px; }
+.lock-card button { margin-top: 10px; width: 100%; height: 46px; border-radius: 12px; border: 0; font-size: 15px; font-weight: 700; cursor: pointer; }
+.lock-err { color: var(--down); font-size: 12px; margin-top: 8px; min-height: 16px; }
 </style>
 </head>
 <body>
@@ -620,10 +631,18 @@ canvas.cci-cv {
       <h1>주식 판단 대시보드</h1>
       <div class="sub" id="asOfText">데이터 불러오는 중...</div>
     </div>
-    <button class="icon-btn" id="refreshBtn" type="button" aria-label="새로고침">
-      <svg class="glyph" aria-hidden="true"><use href="#glyph-rotate-ccw"></use></svg>
-      <span>갱신</span>
-    </button>
+    <div class="top-actions">
+      <select class="ar-select" id="autoRefreshSel" aria-label="자동 갱신 간격">
+        <option value="0">자동 끄기</option>
+        <option value="15">15초</option>
+        <option value="30">30초</option>
+        <option value="60">1분</option>
+      </select>
+      <button class="icon-btn" id="refreshBtn" type="button" aria-label="새로고침">
+        <svg class="glyph" aria-hidden="true"><use href="#glyph-rotate-ccw"></use></svg>
+        <span>갱신</span>
+      </button>
+    </div>
   </div>
 
   <div class="hero" id="heroCard">
@@ -667,6 +686,16 @@ canvas.cci-cv {
 <!-- Detail Sheet -->
 <div class="overlay" id="detailOverlay">
   <div class="sheet" id="detailSheet"></div>
+</div>
+
+<div class="lock-screen" id="lockScreen">
+  <div class="lock-card">
+    <h2>🔒 비밀번호</h2>
+    <p>비밀번호를 넣어야 대시보드가 열려요.</p>
+    <input id="lockPassInput" type="password" inputmode="numeric" autocomplete="current-password" placeholder="비밀번호">
+    <div class="lock-err" id="lockErr"></div>
+    <button class="btn-primary" id="lockBtn" type="button">열기</button>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -1297,16 +1326,89 @@ document.getElementById('detailOverlay').addEventListener('click', (e) => {
   if (e.target.id === 'detailOverlay') closeDetail();
 });
 
-// Refresh
+// ---- 암호화 data.json 복호화 + 자동 갱신 ----
+const SD_PASS_KEY = 'sd_pass_v1';
+let autoTimer = null;
+let pendingEnv = null;
+
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function decryptData(env, pass) {
+  const enc = new TextEncoder();
+  const salt = b64ToBytes(env.salt);
+  const iv = b64ToBytes(env.iv);
+  const ct = b64ToBytes(env.ct);
+  const keyMat = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: env.iter || 200000, hash: 'SHA-256' },
+    keyMat, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
+  );
+  const buf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+  return JSON.parse(new TextDecoder().decode(buf));
+}
+
+function applyData(data) {
+  if (!data) return;
+  const stamp = (data.scan && data.scan.updated_at) || '';
+  if (state._stamp === stamp && state.scan) { scheduleAutoRefresh(); return; }
+  state._stamp = stamp;
+  state.macro = data.macro || null;
+  state.scan = data.scan || null;
+  renderHero();
+  renderMain();
+  scheduleAutoRefresh();
+}
+
+function showLock(env) {
+  pendingEnv = env;
+  document.getElementById('lockScreen').classList.add('open');
+  const inp = document.getElementById('lockPassInput');
+  inp.value = '';
+  setTimeout(() => inp.focus(), 50);
+}
+function hideLock() { document.getElementById('lockScreen').classList.remove('open'); }
+
+async function tryDecryptWith(pass, env) {
+  const data = await decryptData(env, pass);
+  sessionStorage.setItem(SD_PASS_KEY, pass);
+  hideLock();
+  applyData(data);
+  return true;
+}
+document.getElementById('lockBtn').addEventListener('click', async () => {
+  document.getElementById('lockErr').textContent = '';
+  try {
+    await tryDecryptWith(document.getElementById('lockPassInput').value, pendingEnv);
+  } catch (e) {
+    document.getElementById('lockErr').textContent = '비밀번호가 맞지 않아요.';
+  }
+});
+document.getElementById('lockPassInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('lockBtn').click();
+});
+
+async function loadData() {
+  const r = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
+  const d = await r.json();
+  if (!d.ct) { applyData(d); return; }
+  const saved = sessionStorage.getItem(SD_PASS_KEY);
+  if (saved) {
+    try { await tryDecryptWith(saved, d); return; } catch (e) { sessionStorage.removeItem(SD_PASS_KEY); }
+  }
+  showLock(d);
+}
+
 document.getElementById('refreshBtn').addEventListener('click', async () => {
   const btn = document.getElementById('refreshBtn');
   btn.classList.add('busy');
-  showToast('시세와 지표를 다시 계산 중…');
   try {
-    const r = await fetch('data.json?t=' + Date.now());
-    const d = await r.json();
-    applyData(d);
-    showToast('최신 데이터로 갱신했어요');
+    await loadData();
+    if (!document.getElementById('lockScreen').classList.contains('open')) showToast('최신 데이터로 갱신했어요');
   } catch {
     showToast('갱신에 실패했어요');
   } finally {
@@ -1314,15 +1416,24 @@ document.getElementById('refreshBtn').addEventListener('click', async () => {
   }
 });
 
-// Init from window.initialData
-function applyData(data) {
-  if (!data) return;
-  state.macro = data.macro || null;
-  state.scan = data.scan || null;
-  renderHero();
-  renderMain();
+function scheduleAutoRefresh() {
+  clearInterval(autoTimer);
+  const sec = Number(localStorage.getItem('sd_autorefresh_v1') || 0);
+  if (sec > 0 && !document.getElementById('lockScreen').classList.contains('open')) {
+    autoTimer = setInterval(() => { loadData().catch(() => {}); }, sec * 1000);
+  }
 }
-fetch('data.json?t=' + Date.now()).then(r => r.json()).then(applyData).catch(() => {});
+const arSel = document.getElementById('autoRefreshSel');
+if (arSel) {
+  arSel.value = localStorage.getItem('sd_autorefresh_v1') || '0';
+  arSel.addEventListener('change', () => {
+    localStorage.setItem('sd_autorefresh_v1', arSel.value);
+    scheduleAutoRefresh();
+    showToast(arSel.value === '0' ? '자동 갱신을 껐어요' : '자동 갱신 ' + (arSel.value === '60' ? '1분' : arSel.value + '초') + '으로 설정했어요');
+  });
+}
+
+loadData().catch(() => {});
 </script>
 </body>
 </html>
