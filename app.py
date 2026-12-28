@@ -28,8 +28,8 @@ FLOW_TTL = 180       # 3 min
 SCAN_TTL = 900       # 15 min
 STOCK_TTL = 300      # 5 min
 
-# 지민님 보유/모의투자/관심 + 2026-12-28 진스탁 포착 7종목 (고정 47종목)
-# 여기에 코스피200(200) + 코스닥150(150) 구성종목을 합쳐(중복 제거) 총 360종목을 스캔한다.
+# 지민님 보유/모의투자/관심 + 2026-12-28 진스탁 포착 7종목 + 진스탁 코스닥 감시 32종목 누락분·미코 (고정 62종목)
+# 여기에 코스피200(200) + 코스닥150(150) 구성종목을 합쳐(중복 제거) 총 375종목을 스캔한다.
 FIXED_POOL = [
     # 보유·모의투자·관심 우선
     {"code": "005380", "name": "현대차", "market": "KOSPI", "tag": "보유·단타"},
@@ -82,6 +82,22 @@ FIXED_POOL = [
     {"code": "032500", "name": "케이엠더블유", "market": "KOSDAQ", "tag": "진스탁포착"},
     {"code": "181710", "name": "NHN", "market": "KOSPI", "tag": "진스탁포착"},
     {"code": "093520", "name": "매커스", "market": "KOSDAQ", "tag": "진스탁포착"},
+    # 2026-12-28 진스탁 눌림 언급 종목(엑스게이트·미코) + 진스탁 코스닥 감시 32종목 중 누락 14종목
+    {"code": "356680", "name": "엑스게이트", "market": "KOSDAQ", "tag": "진스탁포착"},
+    {"code": "059090", "name": "미코", "market": "KOSDAQ", "tag": "진스탁포착"},
+    {"code": "204620", "name": "글로벌텍스프리", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "024850", "name": "HLB이노베이션", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "126340", "name": "비나텍", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "053610", "name": "프로텍", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "036710", "name": "심텍홀딩스", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "053300", "name": "한국정보인증", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "122640", "name": "예스티", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "290550", "name": "디케이티", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "079940", "name": "가비아", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "093320", "name": "케이아이엔엑스", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "203650", "name": "드림시큐리티", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "073490", "name": "LIG아큐버", "market": "KOSDAQ", "tag": "진스탁감시"},
+    {"code": "060720", "name": "KH바텍", "market": "KOSDAQ", "tag": "진스탁감시"},
 ]
 
 # 네이버 증권 편입종목 API(front-api/.../enrollStock/list: KPI200/KQI150) 실패 시 쓰는 정적 목록 (2026-12-28 기준)
@@ -555,9 +571,9 @@ def get_index_pool(force=False):
 
 
 def get_watch_pool(force=False):
-    # 고정 47종목 우선 + 코스피200 + 코스닥150 (중복 제거)
+    # 고정 62종목 우선 + 코스피200 + 코스닥150 (중복 제거)
     if not force:
-        cached = _cache_get("watch_pool_v1", POOL_TTL)
+        cached = _cache_get("watch_pool_v2", POOL_TTL)
         if cached:
             return cached
     idx = get_index_pool()
@@ -577,7 +593,7 @@ def get_watch_pool(force=False):
             "code": c, "name": it["name"], "market": it["market"],
             "tag": "코스피200" if grp == "kospi200" else "코스닥150", "group": grp,
         })
-    _cache_set("watch_pool_v1", merged)
+    _cache_set("watch_pool_v2", merged)
     _cache_set("watch_pool_last", merged)
     return merged
 

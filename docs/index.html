@@ -307,10 +307,15 @@ body {
 .badge.pb { background: var(--amber-bg); color: var(--amber); }
 .pb-reasons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .pb-chip { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--amber-bg); color: var(--amber); }
-.pb-sortbar { display: flex; align-items: center; gap: 6px; margin: 0 2px 10px; }
+.pb-sortbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 2px 10px; }
 .pb-sortbar > span { font-size: 12px; color: var(--quiet); margin-right: 2px; }
 .pb-sort { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgb(128 128 128 / .25); background: var(--card); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; }
 .pb-sort.on { background: var(--key); color: var(--on-key); border-color: var(--key); }
+.pb-filterbar { display: flex; align-items: center; gap: 6px; margin: 0 2px 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.pb-filterbar::-webkit-scrollbar { display: none; }
+.pb-filter { flex: 0 0 auto; height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid rgb(128 128 128 / .25); background: var(--card); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.pb-filter.on { background: var(--key); color: var(--on-key); border-color: var(--key); }
+.pb-filter .n { margin-left: 4px; opacity: .72; font-weight: 800; }
 
 /* ENV position bar */
 .env-row {
@@ -318,6 +323,8 @@ body {
 }
 .env-labels {
   display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   justify-content: space-between;
   font-size: 11px;
   color: var(--quiet);
@@ -689,7 +696,7 @@ canvas.cci-cv {
 
   <div class="foot-note">
     뮤즈 역산 규칙(ENV±7% · 60/120/240 VWAP · EMA 5/20/40/60 · CCI 20/10) + 피클 업그레이드(외인·기관 수급, 외국계 추정치, 3초 판단).
-    감시 풀은 코스피200·코스닥150 전 종목 + 보유·관심 대표 종목(총 360종목)이며, 데이터는 GitHub Actions가 평일 장중 5분마다 자동 갱신해요. 투자 판단은 본인 책임입니다.
+    감시 풀은 코스피200·코스닥150 전 종목 + 보유·관심·진스탁 감시 종목(총 375종목)이며, 데이터는 GitHub Actions가 평일 장중 5분마다 자동 갱신해요. 투자 판단은 본인 책임입니다.
   </div>
 </div>
 
@@ -719,6 +726,7 @@ let state = {
   macro: null,
   scan: null,
   tab: 'top5',
+  pbFilter: 'core',
   detail: null,
   extraStocks: {}, // searched stock cache
   chartOpts: { ema: true, env: true, vwap: true },
@@ -847,6 +855,7 @@ function verdictClass(v) {
 function stockCardHTML(s) {
   const up = s.change_pct >= 0;
   const envCls = s.env_pos <= 25 ? 'low' : (s.env_pos >= 80 ? 'high' : '');
+  const envGap = (s.price !== null && s.price !== undefined && s.env_lower) ? ((s.price / s.env_lower) - 1) * 100 : null;
   const myAvg = getMyAvg(s.code);
   const myGap = myAvg ? ((s.price / myAvg) - 1) * 100 : null;
   const frDelta = s.fr_delta_5d;
@@ -883,8 +892,8 @@ function stockCardHTML(s) {
 
     <div class="env-row">
       <div class="env-labels">
-        <span>ENV 위치 ${s.env_pos}% (하단 ${fmtNum(s.env_lower)})</span>
-        <span>상단 ${fmtNum(s.env_upper)}</span>
+        <span>ENV 하단 대비 <b class="${envGap !== null && envGap > 0 ? 'up' : 'dn'}">${fmtPct(envGap)}</b></span>
+        <span>위치 ${s.env_pos}% · 하단 ${fmtNum(s.env_lower)} / 상단 ${fmtNum(s.env_upper)}</span>
       </div>
       <div class="env-track">
         <div class="env-fill ${envCls}" style="width:${s.env_pos_bar}%"></div>
@@ -892,8 +901,8 @@ function stockCardHTML(s) {
     </div>
 
     <div class="s-metrics">
-      <div class="m-cell"><div class="m-k">60일 VWAP</div><div class="m-v ${s.zone60 === '할인' ? 'dn' : (s.zone60 === '저항' ? 'up' : '')}">${s.gap60 !== null ? fmtPct(s.gap60) : '-'}</div></div>
-      <div class="m-cell"><div class="m-k">120일 VWAP</div><div class="m-v ${s.zone120 === '할인' ? 'dn' : (s.zone120 === '저항' ? 'up' : '')}">${s.gap120 !== null ? fmtPct(s.gap120) : '-'}</div></div>
+      <div class="m-cell"><div class="m-k">60일 평단</div><div class="m-v ${s.zone60 === '할인' ? 'dn' : (s.zone60 === '저항' ? 'up' : '')}">${s.gap60 !== null ? fmtPct(s.gap60) : '-'}</div></div>
+      <div class="m-cell"><div class="m-k">120일 평단</div><div class="m-v ${s.zone120 === '할인' ? 'dn' : (s.zone120 === '저항' ? 'up' : '')}">${s.gap120 !== null ? fmtPct(s.gap120) : '-'}</div></div>
       <div class="m-cell"><div class="m-k">CCI / gap</div><div class="m-v">${s.cci !== null ? s.cci : '-'} / ${s.cci_gap !== null ? (s.cci_gap > 0 ? '+' : '') + s.cci_gap : '-'}</div></div>
       <div class="m-cell"><div class="m-k">외인 5일</div><div class="m-v ${frDelta > 0 ? 'up' : (frDelta < 0 ? 'dn' : '')}">${frStr}</div></div>
       <div class="m-cell"><div class="m-k">PER / EPS</div><div class="m-v">${s.per !== null && s.per !== undefined ? s.per + '배' : '-'} / ${s.eps !== null && s.eps !== undefined ? fmtNum(s.eps) : '-'}</div></div>
@@ -906,6 +915,34 @@ const PB_SORT_KEY = 'sd_pb_sort_v1';
 function getPbSort() { try { return localStorage.getItem(PB_SORT_KEY) || 'score'; } catch { return 'score'; } }
 function setPbSort(v) { try { localStorage.setItem(PB_SORT_KEY, v); } catch {} }
 
+// 📌 눌림타점 필터 (2026-12-28 개편, 진스탁 카톡 눌림 3종목 실측 대조)
+const PB_FILTERS = [
+  { key: 'core', label: '🔥 핵심 눌림', desc: '주봉 정배열 + 현재가 ≤ ENV 하단 × 1.03 (이탈·+3% 이내 근접)' },
+  { key: 'drop', label: '📉 당일 하락만', desc: '핵심 눌림 중 당일 등락률 < 0%' },
+  { key: 'avg120', label: '🎯 120일 평단', desc: '120일 누적평단 괴리 -2.5% ~ +2.5% (터치 자리 · 주봉 정배열은 배지)' },
+  { key: 'all', label: '전체 눌림', desc: '기존 조건: ENV 하단 근접·이탈 + 60일 VWAP 할인 / 매수 판정 종목' },
+];
+function getPbFilter() {
+  return PB_FILTERS.some(f => f.key === state.pbFilter) ? state.pbFilter : 'core';
+}
+function envGapPct(s) {
+  if (s.price === null || s.price === undefined || !s.env_lower) return null;
+  return ((s.price / s.env_lower) - 1) * 100;
+}
+function isCorePullback(s) {
+  const g = envGapPct(s);
+  return !!s.weekly_bull && g !== null && g <= 3.0;
+}
+function isAvg120Touch(s) {
+  return s.gap120 !== null && s.gap120 !== undefined && s.gap120 >= -2.5 && s.gap120 <= 2.5;
+}
+function filterPullback(all, key) {
+  if (key === 'core') return all.filter(isCorePullback);
+  if (key === 'drop') return all.filter(s => isCorePullback(s) && s.change_pct < 0);
+  if (key === 'avg120') return all.filter(isAvg120Touch);
+  return all.filter(s => s.pullback_hit);
+}
+
 function filterForTab(tab) {
   const all = getAllStocks();
   const top5 = (state.scan && state.scan.top5_codes) || [];
@@ -915,9 +952,14 @@ function filterForTab(tab) {
   }
   if (tab === 'pullback') {
     const sort = getPbSort();
-    return all.filter(s => s.pullback_hit).sort((a, b) => {
+    const key = getPbFilter();
+    return filterPullback(all, key).sort((a, b) => {
       if (sort === 'drop') return (a.change_pct - b.change_pct) || (b.score.total - a.score.total);
       if (sort === 'vol') return ((b.vol_ratio_20 || 0) - (a.vol_ratio_20 || 0)) || (b.score.total - a.score.total);
+      if (key === 'core' || key === 'drop') {
+        const ga = envGapPct(a), gb = envGapPct(b);
+        if (sort === 'env') return ((ga === null ? 999 : ga) - (gb === null ? 999 : gb)) || (b.score.total - a.score.total);
+      }
       return (b.score.total - a.score.total) || (a.change_pct - b.change_pct);
     });
   }
@@ -943,7 +985,7 @@ const TAB_TITLES = {
   panicvol: ['거래량 바닥 (패닉 4/4 + 거래량 1.2배)', '1년 백테스트 1위: 5일 평균 +3.38% · 승률 57.1% (n=289)'],
   anklevol: ['발목+거래량 (발목타점 + 거래량 1.2배)', '1년 백테스트 스윙 우수: 20일 평균 +1.99% · 승률 49.8% (n=525)'],
   new: ['신규 진입 종목', '어제 관망 → 오늘 1차·2차·바닥 분할 매수로 바뀐 종목'],
-  pullback: ['📌 눌림타점', 'ENV 하단 근접·이탈 + 60일 VWAP 할인 / 매수 판정 종목'],
+  pullback: ['📌 눌림타점', '🔥 핵심 눌림: 주봉 정배열 + ENV 하단 +3% 이내'],
   watch: ['관심·보유 종목', '검색으로 추가·삭제 및 내 평단 비교 가능'],
   kospi: ['코스피 감시 풀', '코스피200 구성종목 + 보유·관심'],
   kosdaq: ['코스닥 감시 풀', '코스닥150 구성종목 + 보유·관심'],
@@ -996,7 +1038,7 @@ function renderRulesTab() {
       <div class="rule-item"><strong>전 종목 검색 &amp; 내 평단 비교</strong><span>상단 검색으로 감시 풀 밖 종목도 실시간 분석하고 관심목록에 저장, 내 매수평단 괴리율을 VWAP과 바로 비교해요.</span></div>
       <div class="rule-item"><strong>백테스트 검증 필터 (2026-12-26)</strong><span><strong>거래량 바닥</strong>: 패닉 4/4 + 20일 평균 거래량 1.2배 이상 (1년 5일 +3.38%, 승률 57.1%). <strong>발목+거래량</strong>: 발목타점 + 거래량 1.2배 이상 (20일 +1.99%, 승률 49.8%).</span></div>
       <div class="rule-item"><strong>jin-stock 대조 후 추가 (2026-12-26)</strong><span>PER·EPS(네이버 기본지표, 12시간 캐시), 주봉 정배열(주봉 5 &gt; 10 &gt; 20 이동평균) ✓, 신규 진입 배지(어제 관망 → 오늘 매수판정으로 바뀐 종목).</span></div>
-      <div class="rule-item"><strong>📌 눌림타점 (2026-12-28)</strong><span>강한 눌림: ENV 하단 이탈/근접(env_pos ≤ 15 또는 현재가 ≤ ENV하단×1.02) + 60일 VWAP 할인(gap60 ≤ -2%)<br>눌림타점: 1차·2차·바닥 분할 매수이면서 env_pos ≤ 25% 또는 gap60 ≤ -2%</span></div>
+      <div class="rule-item"><strong>📌 눌림타점 (2026-12-28 개편)</strong><span><strong>🔥 핵심 눌림</strong>: 주봉 정배열(주5 &gt; 10 &gt; 20) + 현재가 ≤ ENV 하단 × 1.03 (하단 이탈 또는 +3% 이내 근접)<br><strong>📉 당일 하락만</strong>: 핵심 눌림 중 당일 등락률 &lt; 0%<br><strong>🎯 120일 평단</strong>: 120일 누적평단 괴리 -2.5% ~ +2.5% (주봉 정배열은 배지 표시)<br><strong>전체 눌림</strong>(참고용): ENV 하단 이탈/근접(env_pos ≤ 15 또는 현재가 ≤ ENV하단×1.02) + 60일 VWAP 할인(gap60 ≤ -2%), 또는 1차·2차·바닥 분할 매수이면서 env_pos ≤ 25% 또는 gap60 ≤ -2%</span></div>
       <div class="rule-item"><strong>유의사항</strong><span>jin-stock과 값이 100% 동일한지는 미검증 상태이며, 휴장일에는 직전 종가 기준입니다. 버핏지수는 공개 API 미지원으로 참고 표시했어요.</span></div>
     </div>
   `;
@@ -1016,23 +1058,35 @@ function renderMain() {
     main.innerHTML = renderRulesTab();
     return;
   }
-  const [title, desc] = TAB_TITLES[state.tab] || ['', ''];
+  const pbFilter = getPbFilter();
+  const baseTitle = TAB_TITLES[state.tab] || ['', ''];
+  const title = baseTitle[0];
+  const desc = state.tab === 'pullback' ? ((PB_FILTERS.find(f => f.key === pbFilter) || PB_FILTERS[0]).desc) : baseTitle[1];
   const list = filterForTab(state.tab);
+  const pbFilterBar = state.tab === 'pullback' ? `
+    <div class="pb-filterbar">
+      ${PB_FILTERS.map(f => `<button type="button" class="pb-filter ${pbFilter === f.key ? 'on' : ''}" data-pb-filter="${f.key}">${f.label}<span class="n">${filterPullback(getAllStocks(), f.key).length}</span></button>`).join('')}
+    </div>` : '';
   const pbSortBar = state.tab === 'pullback' ? `
     <div class="pb-sortbar">
       <span>정렬</span>
       <button type="button" class="pb-sort ${getPbSort() === 'score' ? 'on' : ''}" data-pb-sort="score">점수순</button>
       <button type="button" class="pb-sort ${getPbSort() === 'drop' ? 'on' : ''}" data-pb-sort="drop">낙폭순</button>
       <button type="button" class="pb-sort ${getPbSort() === 'vol' ? 'on' : ''}" data-pb-sort="vol">거래량순</button>
+      ${(pbFilter === 'core' || pbFilter === 'drop') ? `<button type="button" class="pb-sort ${getPbSort() === 'env' ? 'on' : ''}" data-pb-sort="env">ENV 하단 근접순</button>` : ''}
     </div>` : '';
   main.innerHTML = `
     <div class="section-head">
       <h2>${title}</h2>
       <span class="cnt">${list.length}종목 · ${desc}</span>
     </div>
+    ${pbFilterBar}
     ${pbSortBar}
     ${list.length ? `<div class="stock-grid">${list.map(stockCardHTML).join('')}</div>` : `<div class="empty">현재 조건에 맞는 종목이 없어요.</div>`}
   `;
+  main.querySelectorAll('.pb-filter').forEach(btn => {
+    btn.addEventListener('click', () => { state.pbFilter = btn.dataset.pbFilter; renderMain(); });
+  });
   main.querySelectorAll('.pb-sort').forEach(btn => {
     btn.addEventListener('click', () => { setPbSort(btn.dataset.pbSort); renderMain(); });
   });
