@@ -304,6 +304,13 @@ body {
 .badge.amber { background: var(--amber-bg); color: var(--amber); }
 .badge.blue { background: var(--down-bg); color: var(--down); }
 .badge.score { background: var(--key); color: var(--on-key); }
+.badge.pb { background: var(--amber-bg); color: var(--amber); }
+.pb-reasons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.pb-chip { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--amber-bg); color: var(--amber); }
+.pb-sortbar { display: flex; align-items: center; gap: 6px; margin: 0 2px 10px; }
+.pb-sortbar > span { font-size: 12px; color: var(--quiet); margin-right: 2px; }
+.pb-sort { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgb(128 128 128 / .25); background: var(--card); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; }
+.pb-sort.on { background: var(--key); color: var(--on-key); border-color: var(--key); }
 
 /* ENV position bar */
 .env-row {
@@ -664,6 +671,7 @@ canvas.cci-cv {
       <button class="tab" data-tab="panicvol">거래량 바닥</button>
       <button class="tab" data-tab="anklevol">발목+거래량</button>
       <button class="tab" data-tab="new">신규 진입</button>
+      <button class="tab" data-tab="pullback">📌 눌림타점</button>
       <button class="tab" data-tab="watch">관심·보유</button>
       <button class="tab" data-tab="kospi">코스피</button>
       <button class="tab" data-tab="kosdaq">코스닥</button>
@@ -681,7 +689,7 @@ canvas.cci-cv {
 
   <div class="foot-note">
     뮤즈 역산 규칙(ENV±7% · 60/120/240 VWAP · EMA 5/20/40/60 · CCI 20/10) + 피클 업그레이드(외인·기관 수급, 외국계 추정치, 3초 판단).
-    감시 풀은 대표 40종목이며, 데이터는 GitHub Actions가 평일 장중 5분마다 자동 갱신해요. 투자 판단은 본인 책임입니다.
+    감시 풀은 코스피200·코스닥150 전 종목 + 보유·관심 대표 종목(총 360종목)이며, 데이터는 GitHub Actions가 평일 장중 5분마다 자동 갱신해요. 투자 판단은 본인 책임입니다.
   </div>
 </div>
 
@@ -824,7 +832,7 @@ function renderHero() {
   `;
 
   const scan = state.scan;
-  const asOf = (scan && scan.stocks && scan.stocks[0]) ? fmtDateShort(scan.stocks[0].as_of) : '';
+  const asOf = scan ? fmtDateShort(scan.as_of || (scan.stocks && scan.stocks[0] ? scan.stocks[0].as_of : '')) : '';
   const c = (scan && scan.counts) || {};
   document.getElementById('asOfText').textContent = `기준일 ${asOf || '-'} · 감시 ${scan ? scan.pool_size : 0}종목 · 1차 ${c.buy1 ?? 0} · 2차 ${c.buy2 ?? 0} · 바닥 ${c.bottom ?? 0} · 관망 ${c.watch ?? 0} · 신규 ${scan ? (scan.new_count ?? 0) : 0} · 갱신 ${m.updated_at || ''}`;
 }
@@ -865,6 +873,7 @@ function stockCardHTML(s) {
           ${s.limit_up_today ? `<span class="badge buy2">상한가</span>` : ''}
           ${myGap !== null ? `<span class="badge ${myGap >= 0 ? 'buy2' : 'blue'}">내평단 ${fmtPct(myGap)}</span>` : ''}
         </div>
+        ${s.pullback_hit && (s.pullback_reasons || []).length ? `<div class="pb-reasons">${s.pullback_reasons.map(r => `<span class="pb-chip">📌 ${r}</span>`).join('')}</div>` : ''}
       </div>
       <div class="s-right">
         <div class="s-price">${fmtNum(s.price)}원</div>
@@ -893,12 +902,24 @@ function stockCardHTML(s) {
   </article>`;
 }
 
+const PB_SORT_KEY = 'sd_pb_sort_v1';
+function getPbSort() { try { return localStorage.getItem(PB_SORT_KEY) || 'score'; } catch { return 'score'; } }
+function setPbSort(v) { try { localStorage.setItem(PB_SORT_KEY, v); } catch {} }
+
 function filterForTab(tab) {
   const all = getAllStocks();
   const top5 = (state.scan && state.scan.top5_codes) || [];
   if (tab === 'top5') {
     const map = new Map(all.map(s => [s.code, s]));
     return top5.map(c => map.get(c)).filter(Boolean);
+  }
+  if (tab === 'pullback') {
+    const sort = getPbSort();
+    return all.filter(s => s.pullback_hit).sort((a, b) => {
+      if (sort === 'drop') return (a.change_pct - b.change_pct) || (b.score.total - a.score.total);
+      if (sort === 'vol') return ((b.vol_ratio_20 || 0) - (a.vol_ratio_20 || 0)) || (b.score.total - a.score.total);
+      return (b.score.total - a.score.total) || (a.change_pct - b.change_pct);
+    });
   }
   if (tab === 'panicvol') return all.filter(s => s.panic_count >= 4 && s.vol_surge_12).sort((a, b) => (b.vol_ratio_20 || 0) - (a.vol_ratio_20 || 0));
   if (tab === 'anklevol') return all.filter(s => s.ankle_hit && s.vol_surge_12).sort((a, b) => (b.score.total - a.score.total) || ((b.vol_ratio_20 || 0) - (a.vol_ratio_20 || 0)));
@@ -922,9 +943,10 @@ const TAB_TITLES = {
   panicvol: ['거래량 바닥 (패닉 4/4 + 거래량 1.2배)', '1년 백테스트 1위: 5일 평균 +3.38% · 승률 57.1% (n=289)'],
   anklevol: ['발목+거래량 (발목타점 + 거래량 1.2배)', '1년 백테스트 스윙 우수: 20일 평균 +1.99% · 승률 49.8% (n=525)'],
   new: ['신규 진입 종목', '어제 관망 → 오늘 1차·2차·바닥 분할 매수로 바뀐 종목'],
+  pullback: ['📌 눌림타점', 'ENV 하단 근접·이탈 + 60일 VWAP 할인 / 매수 판정 종목'],
   watch: ['관심·보유 종목', '검색으로 추가·삭제 및 내 평단 비교 가능'],
-  kospi: ['코스피 감시 풀', '시총·보유·모의투자 대표 종목'],
-  kosdaq: ['코스닥 감시 풀', '시총·보유·모의투자 대표 종목'],
+  kospi: ['코스피 감시 풀', '코스피200 구성종목 + 보유·관심'],
+  kosdaq: ['코스닥 감시 풀', '코스닥150 구성종목 + 보유·관심'],
   swing: ['스윙 (EMA40 하향돌파)', '돌파 완료 또는 ±2.5% 근접 종목'],
   day: ['단타 후보', '진입타점 · 분할구간 · 변동성 활성'],
   ankle: ['발목타점 (EMA60 > 20EMA×1.07)', '중기 추세 대비 눌림 바닥 후보'],
@@ -974,6 +996,7 @@ function renderRulesTab() {
       <div class="rule-item"><strong>전 종목 검색 &amp; 내 평단 비교</strong><span>상단 검색으로 감시 풀 밖 종목도 실시간 분석하고 관심목록에 저장, 내 매수평단 괴리율을 VWAP과 바로 비교해요.</span></div>
       <div class="rule-item"><strong>백테스트 검증 필터 (2026-12-26)</strong><span><strong>거래량 바닥</strong>: 패닉 4/4 + 20일 평균 거래량 1.2배 이상 (1년 5일 +3.38%, 승률 57.1%). <strong>발목+거래량</strong>: 발목타점 + 거래량 1.2배 이상 (20일 +1.99%, 승률 49.8%).</span></div>
       <div class="rule-item"><strong>jin-stock 대조 후 추가 (2026-12-26)</strong><span>PER·EPS(네이버 기본지표, 12시간 캐시), 주봉 정배열(주봉 5 &gt; 10 &gt; 20 이동평균) ✓, 신규 진입 배지(어제 관망 → 오늘 매수판정으로 바뀐 종목).</span></div>
+      <div class="rule-item"><strong>📌 눌림타점 (2026-12-28)</strong><span>강한 눌림: ENV 하단 이탈/근접(env_pos ≤ 15 또는 현재가 ≤ ENV하단×1.02) + 60일 VWAP 할인(gap60 ≤ -2%)<br>눌림타점: 1차·2차·바닥 분할 매수이면서 env_pos ≤ 25% 또는 gap60 ≤ -2%</span></div>
       <div class="rule-item"><strong>유의사항</strong><span>jin-stock과 값이 100% 동일한지는 미검증 상태이며, 휴장일에는 직전 종가 기준입니다. 버핏지수는 공개 API 미지원으로 참고 표시했어요.</span></div>
     </div>
   `;
@@ -995,13 +1018,24 @@ function renderMain() {
   }
   const [title, desc] = TAB_TITLES[state.tab] || ['', ''];
   const list = filterForTab(state.tab);
+  const pbSortBar = state.tab === 'pullback' ? `
+    <div class="pb-sortbar">
+      <span>정렬</span>
+      <button type="button" class="pb-sort ${getPbSort() === 'score' ? 'on' : ''}" data-pb-sort="score">점수순</button>
+      <button type="button" class="pb-sort ${getPbSort() === 'drop' ? 'on' : ''}" data-pb-sort="drop">낙폭순</button>
+      <button type="button" class="pb-sort ${getPbSort() === 'vol' ? 'on' : ''}" data-pb-sort="vol">거래량순</button>
+    </div>` : '';
   main.innerHTML = `
     <div class="section-head">
       <h2>${title}</h2>
       <span class="cnt">${list.length}종목 · ${desc}</span>
     </div>
+    ${pbSortBar}
     ${list.length ? `<div class="stock-grid">${list.map(stockCardHTML).join('')}</div>` : `<div class="empty">현재 조건에 맞는 종목이 없어요.</div>`}
   `;
+  main.querySelectorAll('.pb-sort').forEach(btn => {
+    btn.addEventListener('click', () => { setPbSort(btn.dataset.pbSort); renderMain(); });
+  });
   main.querySelectorAll('.s-card').forEach(el => {
     el.addEventListener('click', () => openDetail(el.dataset.code));
   });
@@ -1058,6 +1092,7 @@ function renderDetail(d) {
       </div>
       <div style="font-size:12px;color:var(--quiet);margin-top:8px;">${d.quick3.note} · 발목타점 ${d.ankle_hit ? '충족' : '미충족'} (${d.ankle_spread > 0 ? '+' : ''}${d.ankle_spread}%)</div>
       <div style="font-size:12px;color:var(--quiet);margin-top:4px;">PER ${d.per !== null && d.per !== undefined ? d.per + '배' : '-'} · EPS ${d.eps !== null && d.eps !== undefined ? fmtNum(d.eps) + '원' : '-'} · 주봉 ${d.weekly_bull ? '정배열 ✓' : (d.weekly_bear ? '역배열' : '-')}${d.per_desc ? ' · 기준 ' + d.per_desc : ''}</div>
+      ${d.pullback_hit ? `<div style="font-size:12px;margin-top:6px;"><span class="badge pb">📌 눌림타점</span> ${(d.pullback_reasons || []).join(' · ')}</div>` : ''}
     </div>
 
     <div class="panel">
@@ -1360,6 +1395,16 @@ async function decryptData(env, pass) {
   return JSON.parse(new TextDecoder().decode(buf));
 }
 
+function expandChart(d) {
+  if (d && !d.chart && Array.isArray(d.chart2)) {
+    d.chart = d.chart2.map(a => ({
+      d: a[0], o: a[1], h: a[2], l: a[3], c: a[4], e5: a[5], e20: a[6], e40: a[7], e60: a[8],
+      eu: a[9], ed: a[10], cci: a[11], sig: a[12],
+    }));
+  }
+  return d;
+}
+
 function applyData(data) {
   if (!data) return;
   const stamp = (data.scan && data.scan.updated_at) || '';
@@ -1367,6 +1412,7 @@ function applyData(data) {
   state._stamp = stamp;
   state.macro = data.macro || null;
   state.scan = data.scan || null;
+  if (state.scan && Array.isArray(state.scan.stocks)) state.scan.stocks.forEach(expandChart);
   renderHero();
   renderMain();
   scheduleAutoRefresh();
