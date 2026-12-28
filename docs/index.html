@@ -919,7 +919,7 @@ function setPbSort(v) { try { localStorage.setItem(PB_SORT_KEY, v); } catch {} }
 const PB_FILTERS = [
   { key: 'core', label: '🔥 핵심 눌림', desc: '주봉 정배열 + 현재가 ≤ ENV 하단 × 1.03 (이탈·+3% 이내 근접)' },
   { key: 'drop', label: '📉 당일 하락만', desc: '핵심 눌림 중 당일 등락률 < 0%' },
-  { key: 'avg120', label: '🎯 120일 평단', desc: '120일 누적평단 괴리 -2.5% ~ +2.5% (터치 자리 · 주봉 정배열은 배지)' },
+  { key: 'avg120', label: '🎯 120일·정배열', desc: '주봉 정배열(주5 > 10 > 20) + 120일 누적평단 괴리 -2.5% ~ +2.5%' },
   { key: 'all', label: '전체 눌림', desc: '기존 조건: ENV 하단 근접·이탈 + 60일 VWAP 할인 / 매수 판정 종목' },
 ];
 function getPbFilter() {
@@ -933,13 +933,13 @@ function isCorePullback(s) {
   const g = envGapPct(s);
   return !!s.weekly_bull && g !== null && g <= 3.0;
 }
-function isAvg120Touch(s) {
-  return s.gap120 !== null && s.gap120 !== undefined && s.gap120 >= -2.5 && s.gap120 <= 2.5;
+function isAvg120Bull(s) {
+  return !!s.weekly_bull && s.gap120 !== null && s.gap120 !== undefined && s.gap120 >= -2.5 && s.gap120 <= 2.5;
 }
 function filterPullback(all, key) {
   if (key === 'core') return all.filter(isCorePullback);
   if (key === 'drop') return all.filter(s => isCorePullback(s) && s.change_pct < 0);
-  if (key === 'avg120') return all.filter(isAvg120Touch);
+  if (key === 'avg120') return all.filter(isAvg120Bull);
   return all.filter(s => s.pullback_hit);
 }
 
@@ -1038,7 +1038,7 @@ function renderRulesTab() {
       <div class="rule-item"><strong>전 종목 검색 &amp; 내 평단 비교</strong><span>상단 검색으로 감시 풀 밖 종목도 실시간 분석하고 관심목록에 저장, 내 매수평단 괴리율을 VWAP과 바로 비교해요.</span></div>
       <div class="rule-item"><strong>백테스트 검증 필터 (2026-12-26)</strong><span><strong>거래량 바닥</strong>: 패닉 4/4 + 20일 평균 거래량 1.2배 이상 (1년 5일 +3.38%, 승률 57.1%). <strong>발목+거래량</strong>: 발목타점 + 거래량 1.2배 이상 (20일 +1.99%, 승률 49.8%).</span></div>
       <div class="rule-item"><strong>jin-stock 대조 후 추가 (2026-12-26)</strong><span>PER·EPS(네이버 기본지표, 12시간 캐시), 주봉 정배열(주봉 5 &gt; 10 &gt; 20 이동평균) ✓, 신규 진입 배지(어제 관망 → 오늘 매수판정으로 바뀐 종목).</span></div>
-      <div class="rule-item"><strong>📌 눌림타점 (2026-12-28 개편)</strong><span><strong>🔥 핵심 눌림</strong>: 주봉 정배열(주5 &gt; 10 &gt; 20) + 현재가 ≤ ENV 하단 × 1.03 (하단 이탈 또는 +3% 이내 근접)<br><strong>📉 당일 하락만</strong>: 핵심 눌림 중 당일 등락률 &lt; 0%<br><strong>🎯 120일 평단</strong>: 120일 누적평단 괴리 -2.5% ~ +2.5% (주봉 정배열은 배지 표시)<br><strong>전체 눌림</strong>(참고용): ENV 하단 이탈/근접(env_pos ≤ 15 또는 현재가 ≤ ENV하단×1.02) + 60일 VWAP 할인(gap60 ≤ -2%), 또는 1차·2차·바닥 분할 매수이면서 env_pos ≤ 25% 또는 gap60 ≤ -2%</span></div>
+      <div class="rule-item"><strong>📌 눌림타점 (2026-12-28 개편)</strong><span><strong>🔥 핵심 눌림</strong>: 주봉 정배열(주5 &gt; 10 &gt; 20) + 현재가 ≤ ENV 하단 × 1.03 (하단 이탈 또는 +3% 이내 근접)<br><strong>📉 당일 하락만</strong>: 핵심 눌림 중 당일 등락률 &lt; 0%<br><strong>🎯 120일·정배열</strong>: 주봉 정배열(주5 &gt; 10 &gt; 20) + 120일 누적평단 괴리 -2.5% ~ +2.5%<br><strong>전체 눌림</strong>(참고용): ENV 하단 이탈/근접(env_pos ≤ 15 또는 현재가 ≤ ENV하단×1.02) + 60일 VWAP 할인(gap60 ≤ -2%), 또는 1차·2차·바닥 분할 매수이면서 env_pos ≤ 25% 또는 gap60 ≤ -2%</span></div>
       <div class="rule-item"><strong>유의사항</strong><span>jin-stock과 값이 100% 동일한지는 미검증 상태이며, 휴장일에는 직전 종가 기준입니다. 버핏지수는 공개 API 미지원으로 참고 표시했어요.</span></div>
     </div>
   `;
